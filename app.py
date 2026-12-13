@@ -1,10 +1,8 @@
-from collections import Counter
-
-import pandas as pd
 import streamlit as st
 
 from inputs import read_pdf, split_jds, check_inputs
 from skills import syllabus_skills, jd_skills
+from gaps import rank_gaps
 
 st.set_page_config(page_title="SWORD U", page_icon="assets/logo.jpg")
 st.image("assets/title_card.jpg", width="stretch")
@@ -69,7 +67,27 @@ if result:
     st.subheader("Your syllabus teaches")
     st.write(", ".join(result["syllabus_skills"]))
 
-    counts = Counter(s for skills in result["jd_skills"] for s in set(skills))
-    table = pd.DataFrame(counts.most_common(), columns=["Skill", "JDs asking"])
-    st.subheader(f"{result['role']}: what employers ask for")
-    st.dataframe(table, hide_index=True)
+    strict = st.slider(
+        "Match strictness", 0.3, 0.9, 0.6, 0.05,
+        help="Higher = a skill must look more alike to count as covered.",
+    )
+    df = rank_gaps(result["syllabus_skills"], result["jd_skills"], strict)
+    gaps = df[df["Status"] == "Gap"]
+    covered = df[df["Status"] == "Covered"]
+
+    sharpness = round(100 * covered["JDs asking"].sum() / df["JDs asking"].sum())
+    st.metric(
+        "Blade sharpness", f"{sharpness}%",
+        help="How much of what employers ask for your syllabus covers, weighted by how often each skill appears.",
+    )
+
+    st.subheader(f"{result['role']}: your skill gaps")
+    st.caption(f"Based on the {len(result['jd_skills'])} JDs you pasted, not the whole job market.")
+    if gaps.empty:
+        st.success("No gaps found. Your syllabus covers everything in these JDs.")
+    else:
+        st.bar_chart(gaps.head(10).set_index("Skill")["JDs asking"])
+        st.dataframe(gaps, hide_index=True)
+
+    with st.expander("Skills your syllabus already covers"):
+        st.dataframe(covered, hide_index=True)
