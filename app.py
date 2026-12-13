@@ -1,3 +1,5 @@
+import re
+
 import streamlit as st
 
 from inputs import read_pdf, split_jds, check_inputs
@@ -52,6 +54,7 @@ if st.button("Enter the arena ⚔️"):
         try:
             with st.spinner("Reading your syllabus and the job descriptions..."):
                 s_skills, j_skills = extract(syllabus.strip(), jds)
+            st.session_state["run"] = st.session_state.get("run", 0) + 1
             st.session_state["result"] = {
                 "role": role.strip(),
                 "syllabus_skills": s_skills,
@@ -64,30 +67,41 @@ if st.button("Enter the arena ⚔️"):
 
 result = st.session_state.get("result")
 if result:
-    st.subheader("Your syllabus teaches")
-    st.write(", ".join(result["syllabus_skills"]))
+    raw = st.text_area(
+        "Your skills (edit freely)",
+        value=", ".join(result["syllabus_skills"]),
+        key=f"skills_{st.session_state['run']}",
+        help="Starts with what your syllabus teaches. Remove wrong ones. Add skills from projects, courses or certificates. Separate with commas.",
+    )
+    my_skills = list(dict.fromkeys(
+        s.strip().lower() for s in re.split(r"[,\n]", raw) if 0 < len(s.strip()) <= 40
+    ))[:200]
+    if not my_skills:
+        st.warning("Add at least one skill to see your gaps.")
+        st.stop()
 
     strict = st.slider(
-        "Match strictness", 0.3, 0.9, 0.6, 0.05,
+        "Match strictness", 0.5, 0.9, 0.6, 0.05,
         help="Higher = a skill must look more alike to count as covered.",
     )
-    df = rank_gaps(result["syllabus_skills"], result["jd_skills"], strict)
+    df = rank_gaps(my_skills, result["jd_skills"], strict)
+    df = df.rename(columns={"Closest in syllabus": "Closest of your skills"})
     gaps = df[df["Status"] == "Gap"]
     covered = df[df["Status"] == "Covered"]
 
     sharpness = round(100 * covered["JDs asking"].sum() / df["JDs asking"].sum())
     st.metric(
         "Blade sharpness", f"{sharpness}%",
-        help="How much of what employers ask for your syllabus covers, weighted by how often each skill appears.",
+        help="How much of what employers ask for you already cover, weighted by how often each skill appears.",
     )
 
     st.subheader(f"{result['role']}: your skill gaps")
     st.caption(f"Based on the {len(result['jd_skills'])} JDs you pasted, not the whole job market.")
     if gaps.empty:
-        st.success("No gaps found. Your syllabus covers everything in these JDs.")
+        st.success("No gaps found. You cover everything in these JDs.")
     else:
         st.bar_chart(gaps.head(10).set_index("Skill")["JDs asking"])
         st.dataframe(gaps, hide_index=True)
 
-    with st.expander("Skills your syllabus already covers"):
+    with st.expander("Skills you already cover"):
         st.dataframe(covered, hide_index=True)
