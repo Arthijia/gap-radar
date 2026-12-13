@@ -5,6 +5,7 @@ import streamlit as st
 from inputs import read_pdf, split_jds, check_inputs
 from skills import syllabus_skills, jd_skills
 from gaps import rank_gaps
+from paths import learning_paths, search_links
 
 st.set_page_config(page_title="SWORD U", page_icon="assets/logo.jpg")
 st.image("assets/title_card.jpg", width="stretch")
@@ -21,6 +22,11 @@ def extract(syllabus, jds):
     return s, j
 
 
+@st.cache_data(show_spinner=False)
+def get_paths(role, gap_skills):
+    return learning_paths(role, list(gap_skills))
+
+
 role = st.text_input("Target role", placeholder="e.g. Data Analyst")
 pdf = st.file_uploader("Syllabus PDF (optional)", type=["pdf"])
 syllabus = st.text_area("Or paste your syllabus text", height=200)
@@ -31,6 +37,7 @@ jd_raw = st.text_area(
 
 if st.button("Enter the arena ⚔️"):
     st.session_state.pop("result", None)
+    st.session_state.pop("paths", None)
 
     if pdf:
         try:
@@ -102,6 +109,30 @@ if result:
     else:
         st.bar_chart(gaps.head(10).set_index("Skill")["JDs asking"])
         st.dataframe(gaps, hide_index=True)
+
+        st.subheader("Training quests")
+        top = tuple(gaps["Skill"].head(8))
+        if st.button("Get my learning path 🗡️"):
+            try:
+                with st.spinner("Forging your training plan..."):
+                    st.session_state["paths"] = get_paths(result["role"], top)
+            except ValueError as e:
+                st.error(str(e))
+            except Exception as e:
+                st.error(f"The AI service had a problem ({type(e).__name__}). Wait a minute and try again.")
+
+        for skill in top:
+            p = st.session_state.get("paths", {}).get(skill)
+            if p:
+                with st.expander(f"Quest: {skill}"):
+                    st.write(p["why"])
+                    for i, step in enumerate(p["steps"], 1):
+                        st.write(f"{i}. {step}")
+                    st.write("Free resources (AI-suggested, please verify): " + ", ".join(p["resources"]))
+                    links = search_links(skill)
+                    c1, c2 = st.columns(2)
+                    c1.link_button("Search YouTube", links["YouTube"])
+                    c2.link_button("Search Google", links["Google"])
 
     with st.expander("Skills you already cover"):
         st.dataframe(covered, hide_index=True)
